@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spotify Lyrics - Final Version</title>
+    <style>
+        /* --- CSS: ตกแต่งหน้าตา --- */
+        body {
+            background-color: #121212;
+            color: white;
+            font-family: 'Circular', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify_content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            user-select: none; /* ป้องกันการคลุมดำ */
+        }
+
+        h2 { color: #1DB954; margin-bottom: 5px; text-shadow: 0 0 10px rgba(0,0,0,0.5); }
+        .status-bar { font-size: 0.9rem; color: #b3b3b3; margin-bottom: 20px; }
+
+        .lyrics-container {
+            width: 80%;
+            max-width: 600px;
+            height: 55vh;
+            overflow-y: hidden;
+            position: relative;
+            /* เทคนิคไล่สีจางหัว-ท้าย */
+            mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+        }
+
+        .lyrics-content {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: transform 0.4s cubic-bezier(0.25, 1, 0.5, 1); /* เอฟเฟกต์เลื่อนนุ่มๆ */
+            padding-top: 50%;
+        }
+
+        .line {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: #b3b3b3;
+            margin: 12px 0;
+            padding: 5px 20px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            opacity: 0.5;
+            filter: blur(0.5px);
+        }
+
+        .line:hover { opacity: 0.8; }
+
+        /* สถานะบรรทัดที่กำลังร้อง */
+        .line.active {
+            color: #ffffff;
+            font-size: 2rem;
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(1.05);
+            text-shadow: 0 0 15px rgba(29, 185, 84, 0.6);
+        }
+
+        .controls {
+            margin-top: 30px;
+            z-index: 10;
+        }
+
+        button {
+            background-color: #1DB954;
+            border: none;
+            color: white;
+            padding: 15px 40px;
+            border-radius: 50px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 5px 20px rgba(29, 185, 84, 0.4);
+            transition: transform 0.2s, background-color 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        button:hover { background-color: #1ed760; transform: scale(1.05); }
+        button:active { transform: scale(0.95); }
+
+        /* ซ่อน Audio Player ของจริงไว้ */
+        audio { display: none; }
+    </style>
+</head>
+<body>
+
+    <h2>Sorry</h2>
+    <div class="status-bar">Justin Bieber • Purpose</div>
+
+    <div class="lyrics-container">
+        <div class="lyrics-content" id="lyrics-box">
+            </div>
+    </div>
+
+    <div class="controls">
+        <button id="play-btn" onclick="togglePlay()">▶ Play Lyrics</button>
+    </div>
+
+    <audio id="audio-player">
+        <source src="sorry.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        // --- 1. ตั้งค่าความแม่นยำ ---
+        // ถ้าเนื้อร้องมาช้ากว่าเสียง -> เพิ่มเลข (เช่น 0.5)
+        // ถ้าเนื้อร้องมาก่อนเสียง -> ใส่เลขติดลบ (เช่น -0.5)
+        const LYRIC_OFFSET = 0.2; 
+
+        // --- 2. ข้อมูลเนื้อเพลงและเวลา (วินาที) ---
+        const lyricsData = [
+            { time: 0, text: "🎵 (Intro) 🎵" },
+            { time: 9.5, text: "You gotta go and get angry at all of my honesty" },
+            { time: 14.75, text: "You know I try, but I don't do too well with apologies" },
+            { time: 19, text: "I hope I don't run out of time, could someone call a referee?" },
+            { time: 23.5, text: "'Cause I just need one more shot at forgiveness" },
+            { time: 29, text: "I know you know that I made those mistakes maybe once or twice" },
+            { time: 34, text: "And by once or twice, I mean maybe a couple of hundred times" },
+            { time: 38, text: "So let me, oh, let me redeem, oh, redeem, oh, myself tonight" },
+            { time: 42.75, text: "'Cause I just need one more shot at second chances" },
+            { time: 47.75, text: "Yeah, is it too late now to say sorry?" },
+            { time: 52.35, text: "'Cause I'm missing more than just your body" },
+            { time: 56.5, text: "Oh" },
+            { time: 58.5, text: "Is it too late now to say sorry?" },
+            { time: 61.75, text: "Yeah, I know that I let you down" },
+            { time: 64.5, text: "Is it too late to say I'm sorry now?" },
+            { time: 67, text: "🎵 (Drop) 🎵" },
+            { time: 68.75, text: "I'm sorry, yeah" }
+        ];
+
+        const lyricsBox = document.getElementById('lyrics-box');
+        const audioPlayer = document.getElementById('audio-player');
+        const playBtn = document.getElementById('play-btn');
+        let currentIndex = -1;
+
+        // --- 3. สร้าง HTML เนื้อเพลง ---
+        function initLyrics() {
+            lyricsBox.innerHTML = "";
+            lyricsData.forEach((line, index) => {
+                const div = document.createElement('div');
+                div.classList.add('line');
+                div.id = `line-${index}`;
+                div.innerText = line.text;
+                
+                // คลิกที่เนื้อเพลงเพื่อข้ามเพลงไปจุดนั้น
+                div.addEventListener('click', () => {
+                    audioPlayer.currentTime = line.time - LYRIC_OFFSET;
+                    if (audioPlayer.paused) togglePlay();
+                });
+
+                lyricsBox.appendChild(div);
+            });
+        }
+
+        // --- 4. ปุ่ม Play/Pause ---
+        function togglePlay() {
+            if (audioPlayer.paused) {
+                audioPlayer.play();
+                playBtn.innerHTML = "⏸ Pause";
+            } else {
+                audioPlayer.pause();
+                playBtn.innerHTML = "▶ Resume";
+            }
+        }
+
+        // --- 5. ระบบซิงค์เนื้อเพลง (หัวใจหลัก) ---
+        function syncLyrics() {
+            // เอาเวลาเพลงปัจจุบัน + ค่า OFFSET
+            const currentTime = audioPlayer.currentTime + LYRIC_OFFSET;
+            
+            let activeIndex = -1;
+            // วนลูปหาบรรทัดที่เวลาตรงกับปัจจุบันที่สุด
+            for (let i = 0; i < lyricsData.length; i++) {
+                if (currentTime >= lyricsData[i].time) {
+                    activeIndex = i;
+                } else {
+                    break;
+                }
+            }
+
+            // ถ้าเปลี่ยนบรรทัดใหม่
+            if (activeIndex !== currentIndex) {
+                // คืนค่าบรรทัดเก่าให้จางลง
+                if (currentIndex !== -1) {
+                    const prevLine = document.getElementById(`line-${currentIndex}`);
+                    if (prevLine) prevLine.classList.remove('active');
+                }
+
+                if (activeIndex !== -1) {
+                    // ไฮไลท์บรรทัดใหม่
+                    const currentLine = document.getElementById(`line-${activeIndex}`);
+                    if (currentLine) {
+                        currentLine.classList.add('active');
+                        
+                        // คำนวณระยะ Scroll ให้อยู่กึ่งกลางจอเสมอ
+                        const containerHeight = document.querySelector('.lyrics-container').offsetHeight;
+                        const offset = currentLine.offsetTop;
+                        
+                        // เลื่อนกล่อง
+                        lyricsBox.style.transform = `translateY(-${offset - (containerHeight / 2) + 25}px)`;
+                    }
+                }
+                currentIndex = activeIndex;
+            }
+        }
+
+        // เริ่มต้นทำงาน
+        initLyrics();
+
+        // ตรวจจับเวลาเพลงเปลี่ยน (ทำงานตลอดเวลาเพลงเล่น)
+        audioPlayer.addEventListener('timeupdate', syncLyrics);
+        
+        // เมื่อเพลงจบ ให้รีเซ็ตปุ่ม
+        audioPlayer.addEventListener('ended', () => {
+             playBtn.innerHTML = "▶ Replay";
+             currentIndex = -1;
+             lyricsBox.style.transform = `translateY(0px)`;
+             initLyrics();
+        });
+
+    </script>
+</body>
+</html>
